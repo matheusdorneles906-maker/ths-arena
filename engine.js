@@ -33,67 +33,210 @@
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
 
-  function gerarMapa(rng) {
-    var obstaculos = []; // {tipo:'casa'|'caixa', x,y,w,h} ou {tipo:'arvore'|'pedra', x,y,r}
-    var i, x, y, tent;
-    function livre(x, y, raio) {
-      if (x < 140 || y < 140 || x > WORLD - 140 || y > WORLD - 140) return false;
-      for (var j = 0; j < obstaculos.length; j++) {
-        var o = obstaculos[j];
+  // Ilha THS: layout fixo inspirado no mapa de referencia (original).
+  // Norte farol, leste porto, oeste fabrica, centro cidadezinha, lago
+  // centro-oeste, campo sudeste, vila da praia sudoeste.
+  function gerarIlha(rng) {
+    var obstaculos = [];
+    function casa(cx, cy, w, h) {
+      obstaculos.push({ tipo: 'casa', x: cx - w / 2, y: cy - h / 2, w: w, h: h, tom: rng() });
+    }
+    function caixa(cx, cy) {
+      var s = 42 + rng() * 22;
+      obstaculos.push({ tipo: 'caixa', x: cx - s / 2, y: cy - s / 2, w: s, h: s, tom: rng() });
+    }
+    // pontos famosos (obstaculos proprios, desenhados em 3D pelo cliente)
+    obstaculos.push({ tipo: 'farol', x: 1200, y: 235, r: 48, tom: 0 });
+    obstaculos.push({ tipo: 'torreFabrica', x: 255, y: 725, r: 66, tom: 0 });
+    obstaculos.push({ tipo: 'torreFabrica', x: 425, y: 650, r: 66, tom: 0.5 });
+    obstaculos.push({ tipo: 'relogio', x: 1295, y: 1045, r: 38, tom: 0 });
+    obstaculos.push({ tipo: 'torre', x: 1760, y: 1810, r: 54, tom: 0 }); // torre de agua (sudeste)
+    obstaculos.push({ tipo: 'outdoor', x: 1430, y: 1470, w: 235, h: 36, tom: 0 });
+    // centro: cidadezinha em volta da praca/fonte (1200,1170)
+    [[1010, 980], [1180, 940], [1370, 980], [1470, 1130], [1400, 1330], [1210, 1390],
+     [1020, 1340], [940, 1160], [1090, 1090], [1340, 1240]].forEach(function (p) {
+      casa(p[0] + (rng() - 0.5) * 30, p[1] + (rng() - 0.5) * 30, 135 + rng() * 55, 110 + rng() * 45);
+    });
+    // porto (leste): galpoes grandes
+    casa(1990, 300, 235, 135); casa(2070, 540, 200, 125); casa(1835, 440, 155, 115); casa(1910, 700, 150, 110);
+    // fabrica (oeste): galpoes
+    casa(310, 940, 215, 125); casa(545, 845, 180, 115); casa(585, 640, 140, 105);
+    // vila da praia (sudoeste)
+    [[330, 1900], [520, 1860], [680, 1960], [400, 2070], [610, 2130], [780, 2080]].forEach(function (p) {
+      casa(p[0] + (rng() - 0.5) * 26, p[1] + (rng() - 0.5) * 26, 120 + rng() * 45, 100 + rng() * 40);
+    });
+    // casas espalhadas
+    [[760, 420], [1560, 420], [1750, 900], [1980, 1150], [900, 1620], [620, 1450],
+     [2050, 1600], [1500, 2050], [1050, 1980], [420, 1180]].forEach(function (p) {
+      casa(p[0] + (rng() - 0.5) * 40, p[1] + (rng() - 0.5) * 40, 125 + rng() * 55, 105 + rng() * 45);
+    });
+    // caixas: mais no porto/fabrica/centro
+    var pontosCaixa = [[1990, 430], [1900, 610], [2130, 430], [380, 820], [480, 760], [1200, 1010],
+      [1330, 1310], [1050, 1260], [1600, 1640], [470, 1980], [1200, 360], [1760, 1720]];
+    pontosCaixa.forEach(function (p) { caixa(p[0] + (rng() - 0.5) * 90, p[1] + (rng() - 0.5) * 90); caixa(p[0] + (rng() - 0.5) * 140, p[1] + (rng() - 0.5) * 140); });
+    for (var i = 0; i < 10; i++) caixa(180 + rng() * (WORLD - 360), 180 + rng() * (WORLD - 360));
+    // natureza: evita lago (820,1080), campo (1420-1800,1520-1780), praca e pontos famosos
+    function livreNatureza(x, y) {
+      var dl = Math.pow((x - 820) / 300, 2) + Math.pow((y - 1080) / 205, 2);
+      if (dl < 1) return false;
+      if (x > 1400 && x < 1820 && y > 1500 && y < 1800) return false;
+      if (Math.hypot(x - 1200, y - 1170) < 165) return false;
+      for (var k = 0; k < obstaculos.length; k++) {
+        var o = obstaculos[k];
         var ox = o.w ? o.x + o.w / 2 : o.x, oy = o.h ? o.y + o.h / 2 : o.y;
-        var or_ = o.w ? Math.max(o.w, o.h) / 2 : o.r;
-        if (dist2(x, y, ox, oy) < (raio + or_ + 70) * (raio + or_ + 70)) return false;
+        var orr = o.w ? Math.max(o.w, o.h) / 2 : o.r;
+        if (Math.hypot(x - ox, y - oy) < orr + 55) return false;
       }
       return true;
     }
-    for (i = 0; i < 14; i++) { // casas
-      tent = 0;
-      do { x = 200 + rng() * (WORLD - 400); y = 200 + rng() * (WORLD - 400); tent++; }
-      while (!livre(x, y, 110) && tent < 40);
-      var w = 150 + rng() * 110, h = 120 + rng() * 90;
-      obstaculos.push({ tipo: 'casa', x: x - w / 2, y: y - h / 2, w: w, h: h, tom: rng() });
+    var tentativas = 0, colocadas = 0;
+    while (colocadas < 58 && tentativas++ < 500) {
+      var x = 130 + rng() * (WORLD - 260), y = 130 + rng() * (WORLD - 260);
+      if (!livreNatureza(x, y)) continue;
+      obstaculos.push({ tipo: 'arvore', x: x, y: y, r: 26 + rng() * 17, tom: rng() });
+      colocadas++;
     }
-    for (i = 0; i < 46; i++) { // arvores
-      tent = 0;
-      do { x = 90 + rng() * (WORLD - 180); y = 90 + rng() * (WORLD - 180); tent++; }
-      while (!livre(x, y, 26) && tent < 30);
-      obstaculos.push({ tipo: 'arvore', x: x, y: y, r: 24 + rng() * 16, tom: rng() });
+    tentativas = 0; colocadas = 0;
+    while (colocadas < 24 && tentativas++ < 400) { // palmeiras perto das praias
+      var angP = rng() * Math.PI * 2, raioP = WORLD * (0.40 + rng() * 0.065);
+      var px2 = WORLD / 2 + Math.cos(angP) * raioP, py2 = WORLD / 2 + Math.sin(angP) * raioP;
+      if (!livreNatureza(px2, py2)) continue;
+      obstaculos.push({ tipo: 'palmeira', x: px2, y: py2, r: 27 + rng() * 11, tom: rng() });
+      colocadas++;
     }
-    for (i = 0; i < 26; i++) { // pedras
-      tent = 0;
-      do { x = 90 + rng() * (WORLD - 180); y = 90 + rng() * (WORLD - 180); tent++; }
-      while (!livre(x, y, 30) && tent < 30);
-      obstaculos.push({ tipo: 'pedra', x: x, y: y, r: 26 + rng() * 22, tom: rng() });
+    tentativas = 0; colocadas = 0;
+    while (colocadas < 24 && tentativas++ < 400) {
+      var rx = 120 + rng() * (WORLD - 240), ry = 120 + rng() * (WORLD - 240);
+      if (!livreNatureza(rx, ry)) continue;
+      obstaculos.push({ tipo: 'pedra', x: rx, y: ry, r: 27 + rng() * 23, tom: rng() });
+      colocadas++;
     }
-    for (i = 0; i < 34; i++) { // caixas
-      tent = 0;
-      do { x = 90 + rng() * (WORLD - 180); y = 90 + rng() * (WORLD - 180); tent++; }
-      while (!livre(x, y, 24) && tent < 30);
-      var s = 40 + rng() * 22;
-      obstaculos.push({ tipo: 'caixa', x: x - s / 2, y: y - s / 2, w: s, h: s, tom: rng() });
-    }
-    // Torre de agua e outdoor THS ARENA (pontos de referencia da ilha)
-    obstaculos.push({ tipo: 'torre', x: WORLD * 0.38, y: WORLD * 0.34, r: 52, tom: rng() });
-    obstaculos.push({ tipo: 'outdoor', x: WORLD * 0.60, y: WORLD * 0.55, w: 230, h: 34, tom: rng() });
-    for (i = 0; i < 18; i++) { // palmeiras perto da borda
-      var angP = rng() * Math.PI * 2, raioP = WORLD * (0.40 + rng() * 0.07);
-      x = WORLD / 2 + Math.cos(angP) * raioP; y = WORLD / 2 + Math.sin(angP) * raioP;
-      obstaculos.push({ tipo: 'palmeira', x: x, y: y, r: 26 + rng() * 10, tom: rng() });
-    }
-    // Loot: armas, kits e coletes espalhados (perto de casas rende mais)
+    // Loot: melhor nos pontos famosos (porto/fabrica/centro/farol)
     var loot = [], id = 1;
-    var armas = ['pistola', 'pistola', 'rifle', 'rifle', 'rifle', 'escopeta', 'escopeta', 'sniper'];
-    for (i = 0; i < 64; i++) {
-      var perto = obstaculos[Math.floor(rng() * obstaculos.length)];
-      var px = perto.w ? perto.x + perto.w / 2 : perto.x, py = perto.h ? perto.y + perto.h / 2 : perto.y;
-      x = clamp(px + (rng() - 0.5) * 320, 70, WORLD - 70);
-      y = clamp(py + (rng() - 0.5) * 320, 70, WORLD - 70);
-      var sorte = rng();
-      var item = sorte < 0.55 ? armas[Math.floor(rng() * armas.length)]
-        : sorte < 0.82 ? 'kit' : 'colete';
-      loot.push({ id: id++, item: item, x: Math.round(x), y: Math.round(y) });
+    var famosos = [[2000, 440], [2050, 600], [385, 815], [490, 740], [1200, 1100], [1310, 1290], [1200, 370], [1760, 1700]];
+    var comuns = [[470, 1980], [1600, 1640], [760, 500], [1750, 980], [900, 1620], [1500, 2050], [620, 1450], [1050, 1980]];
+    var armasBoas = ['rifle', 'rifle', 'sniper', 'escopeta', 'rifle', 'sniper'];
+    var armas = ['pistola', 'pistola', 'rifle', 'rifle', 'escopeta', 'sniper'];
+    for (var j = 0; j < 68; j++) {
+      var famoso = j < 34;
+      var ancora = famoso ? famosos[j % famosos.length] : comuns[j % comuns.length];
+      var lx = clamp(ancora[0] + (rng() - 0.5) * 330, 70, WORLD - 70);
+      var ly = clamp(ancora[1] + (rng() - 0.5) * 330, 70, WORLD - 70);
+      var sorte = rng(), item;
+      if (famoso) item = sorte < 0.62 ? armasBoas[Math.floor(rng() * armasBoas.length)] : sorte < 0.84 ? 'colete' : 'kit';
+      else item = sorte < 0.52 ? armas[Math.floor(rng() * armas.length)] : sorte < 0.82 ? 'kit' : 'colete';
+      loot.push({ id: id++, item: item, x: Math.round(lx), y: Math.round(ly) });
     }
     return { obstaculos: obstaculos, loot: loot };
+  }
+
+  // Variantes jogaveis do mesmo motor: purgatorio, kalahari e alpes.
+  // Mesmo tamanho/protocolo; mudam layout, pontos famosos e tema visual.
+  var MAPAS = ['ilha', 'purgatorio', 'kalahari', 'alpes'];
+  function gerarVariante(rng, mapa) {
+    var obstaculos = [];
+    function casa(cx, cy, w, h) {
+      obstaculos.push({ tipo: 'casa', x: cx - w / 2, y: cy - h / 2, w: w, h: h, tom: rng() });
+    }
+    function caixa(cx, cy) {
+      var s = 42 + rng() * 22;
+      obstaculos.push({ tipo: 'caixa', x: cx - s / 2, y: cy - s / 2, w: s, h: s, tom: rng() });
+    }
+    function cluster(cx, cy, qtd, raio) {
+      for (var i = 0; i < qtd; i++) {
+        var a = (i / qtd) * Math.PI * 2 + rng() * 0.5;
+        casa(cx + Math.cos(a) * raio * (0.55 + rng() * 0.6),
+             cy + Math.sin(a) * raio * (0.55 + rng() * 0.6),
+             120 + rng() * 60, 100 + rng() * 45);
+      }
+    }
+    var famosos = [];
+    if (mapa === 'purgatorio') {
+      obstaculos.push({ tipo: 'relogio', x: 1200, y: 1045, r: 38, tom: 0 }); // igreja/centro
+      obstaculos.push({ tipo: 'farol', x: 1200, y: 260, r: 48, tom: 0 }); // torre norte
+      obstaculos.push({ tipo: 'torreFabrica', x: 330, y: 700, r: 62, tom: 0 });
+      obstaculos.push({ tipo: 'torre', x: 1780, y: 1780, r: 54, tom: 0 });
+      obstaculos.push({ tipo: 'outdoor', x: 1460, y: 1460, w: 235, h: 36, tom: 0 });
+      cluster(1200, 1170, 9, 300); cluster(480, 1980, 6, 240); cluster(1980, 480, 6, 250);
+      cluster(620, 620, 5, 220); cluster(1800, 1500, 5, 240);
+      famosos = [[1200, 1120], [1980, 520], [430, 760], [1200, 380], [1780, 1700]];
+    } else if (mapa === 'kalahari') {
+      obstaculos.push({ tipo: 'moinho', x: 1640, y: 760, r: 42, tom: 0 });
+      obstaculos.push({ tipo: 'relogio', x: 1150, y: 1120, r: 38, tom: 0 }); // ruinas/templo
+      obstaculos.push({ tipo: 'torre', x: 430, y: 430, r: 54, tom: 0 });
+      obstaculos.push({ tipo: 'outdoor', x: 1420, y: 1500, w: 235, h: 36, tom: 0 });
+      cluster(1150, 1200, 7, 290); cluster(520, 1900, 5, 230); cluster(1900, 1750, 5, 240);
+      cluster(760, 520, 4, 210); cluster(1850, 1150, 4, 220);
+      famosos = [[1150, 1180], [1640, 860], [520, 1920], [430, 540], [1900, 1720]];
+    } else { // alpes
+      obstaculos.push({ tipo: 'farol', x: 1200, y: 250, r: 48, tom: 0 }); // mirante
+      obstaculos.push({ tipo: 'relogio', x: 1240, y: 1060, r: 38, tom: 0 }); // vila alpina
+      obstaculos.push({ tipo: 'torre', x: 1800, y: 1760, r: 54, tom: 0 });
+      obstaculos.push({ tipo: 'outdoor', x: 1440, y: 1480, w: 235, h: 36, tom: 0 });
+      cluster(1200, 1180, 9, 300); cluster(500, 1960, 6, 240); cluster(1960, 520, 6, 250);
+      cluster(600, 640, 5, 220); cluster(1780, 1480, 5, 240);
+      famosos = [[1200, 1140], [1960, 560], [1200, 370], [500, 1980], [1800, 1680]];
+    }
+    [[760, 420], [1560, 420], [900, 1620], [2050, 1150], [1050, 2020], [420, 1220]].forEach(function (p) {
+      casa(p[0] + (rng() - 0.5) * 40, p[1] + (rng() - 0.5) * 40, 120 + rng() * 50, 100 + rng() * 40);
+    });
+    famosos.forEach(function (p) {
+      caixa(p[0] + (rng() - 0.5) * 110, p[1] + (rng() - 0.5) * 110);
+      caixa(p[0] + (rng() - 0.5) * 170, p[1] + (rng() - 0.5) * 170);
+    });
+    for (var i = 0; i < 16; i++) caixa(180 + rng() * (WORLD - 360), 180 + rng() * (WORLD - 360));
+    function livre(x, y) {
+      for (var k = 0; k < obstaculos.length; k++) {
+        var o = obstaculos[k];
+        var ox = o.w ? o.x + o.w / 2 : o.x, oy = o.h ? o.y + o.h / 2 : o.y;
+        var orr = o.w ? Math.max(o.w, o.h) / 2 : o.r;
+        if (Math.hypot(x - ox, y - oy) < orr + 55) return false;
+      }
+      return true;
+    }
+    var qtdArvores = mapa === 'kalahari' ? 26 : 64;
+    var tentativas = 0, colocadas = 0;
+    while (colocadas < qtdArvores && tentativas++ < 600) {
+      var x = 130 + rng() * (WORLD - 260), y = 130 + rng() * (WORLD - 260);
+      if (!livre(x, y)) continue;
+      obstaculos.push({ tipo: 'arvore', x: x, y: y, r: 26 + rng() * 17, tom: rng() });
+      colocadas++;
+    }
+    tentativas = 0; colocadas = 0;
+    var qtdPalmas = mapa === 'kalahari' ? 20 : mapa === 'purgatorio' ? 8 : 0;
+    while (colocadas < qtdPalmas && tentativas++ < 400) {
+      var px = 150 + rng() * (WORLD - 300), py = 150 + rng() * (WORLD - 300);
+      if (mapa === 'kalahari' && Math.hypot(px - 820, py - 1080) > 520 && rng() < 0.7) continue; // oasis
+      if (!livre(px, py)) continue;
+      obstaculos.push({ tipo: 'palmeira', x: px, y: py, r: 27 + rng() * 11, tom: rng() });
+      colocadas++;
+    }
+    tentativas = 0; colocadas = 0;
+    var qtdPedras = mapa === 'alpes' ? 38 : mapa === 'kalahari' ? 34 : 28;
+    while (colocadas < qtdPedras && tentativas++ < 500) {
+      var rx = 120 + rng() * (WORLD - 240), ry = 120 + rng() * (WORLD - 240);
+      if (!livre(rx, ry)) continue;
+      obstaculos.push({ tipo: 'pedra', x: rx, y: ry, r: 28 + rng() * 30, tom: rng() });
+      colocadas++;
+    }
+    var loot = [], id = 1;
+    var armasBoas = ['rifle', 'rifle', 'sniper', 'escopeta', 'rifle', 'sniper'];
+    var armas = ['pistola', 'pistola', 'rifle', 'rifle', 'escopeta', 'sniper'];
+    for (var j = 0; j < 68; j++) {
+      var famoso = j < 34;
+      var ancora = famosos[j % famosos.length];
+      var lx = clamp(ancora[0] + (rng() - 0.5) * (famoso ? 330 : 900), 70, WORLD - 70);
+      var ly = clamp(ancora[1] + (rng() - 0.5) * (famoso ? 330 : 900), 70, WORLD - 70);
+      var sorte = rng(), item;
+      if (famoso) item = sorte < 0.62 ? armasBoas[Math.floor(rng() * armasBoas.length)] : sorte < 0.84 ? 'colete' : 'kit';
+      else item = sorte < 0.52 ? armas[Math.floor(rng() * armas.length)] : sorte < 0.82 ? 'kit' : 'colete';
+      loot.push({ id: id++, item: item, x: Math.round(lx), y: Math.round(ly) });
+    }
+    return { obstaculos: obstaculos, loot: loot };
+  }
+  function gerarMapa(rng, mapa) {
+    if (mapa && mapa !== 'ilha' && MAPAS.indexOf(mapa) >= 0) return gerarVariante(rng, mapa);
+    return gerarIlha(rng);
   }
 
   function colideObstaculo(o, x, y, r) {
@@ -117,9 +260,10 @@
   function novaPartida(opcoes) {
     opcoes = opcoes || {};
     var rng = mulberry(opcoes.seed || ((Math.random() * 1e9) | 0));
-    var mapa = gerarMapa(rng);
+    var mapaId = MAPAS.indexOf(opcoes.mapa) >= 0 ? opcoes.mapa : 'ilha';
+    var mapa = gerarMapa(rng, mapaId);
     var estado = {
-      tempo: 0, encerrada: false, vencedorId: null,
+      tempo: 0, encerrada: false, vencedorId: null, mapa: mapaId,
       obstaculos: mapa.obstaculos, loot: mapa.loot,
       lutadores: [], balas: [], eventos: [],
       zona: { x: WORLD / 2, y: WORLD / 2, r: WORLD * 0.72, alvoX: WORLD / 2, alvoY: WORLD / 2, alvoR: WORLD * 0.72, fase: 0, timer: 26, encolhendo: false, dps: 2 },
@@ -135,22 +279,35 @@
       // cada esquadrão cai junto num ponto da ilha, longe dos outros
       var eq = cfg.equipe || 0;
       var posEquipe = contagemEquipe[eq] = (contagemEquipe[eq] || 0) + 1;
-      var angEquipe = (equipes.indexOf(eq) / Math.max(1, equipes.length)) * Math.PI * 2 + 0.6;
-      var raioSpawn = WORLD * 0.33;
-      var cx = WORLD / 2 + Math.cos(angEquipe) * raioSpawn;
-      var cy = WORLD / 2 + Math.sin(angEquipe) * raioSpawn;
-      var ang = angEquipe + Math.PI;
+      var spawns = [[540, 1760], [1820, 820], [560, 560], [1820, 1980], [1200, 520], [1200, 1980]];
+      var spawn = spawns[equipes.indexOf(eq) % spawns.length];
+      var cx = spawn[0], cy = spawn[1];
+      var ang = Math.atan2(WORLD / 2 - cy, WORLD / 2 - cx);
       var x = cx + ((posEquipe - 1) % 2) * 74 - 37 + (rng() - 0.5) * 26;
       var y = cy + Math.floor((posEquipe - 1) / 2) * 74 - 37 + (rng() - 0.5) * 26;
+      // nunca nascer dentro de casa/obstaculo: procura o ponto livre mais perto
+      var bloqueado = function (px, py) {
+        return mapa.obstaculos.some(function (o) { return colideObstaculo(o, px, py, 34); });
+      };
+      if (bloqueado(x, y)) {
+        var achou = false;
+        for (var raio = 60; raio <= 420 && !achou; raio += 45) {
+          for (var k = 0; k < 12 && !achou; k++) {
+            var px = clamp(x + Math.cos(k / 12 * Math.PI * 2) * raio, 80, WORLD - 80);
+            var py = clamp(y + Math.sin(k / 12 * Math.PI * 2) * raio, 80, WORLD - 80);
+            if (!bloqueado(px, py)) { x = px; y = py; achou = true; }
+          }
+        }
+      }
       estado.lutadores.push({
         id: cfg.id, nome: cfg.nome, bot: !!cfg.bot, cor: cfg.cor || COLORS[idx % COLORS.length],
         equipe: cfg.equipe || 0, principal: !!cfg.principal,
-        x: x, y: y, vx: 0, vy: 0, angulo: ang + Math.PI, vida: 200, vidaMax: 200, vivo: true,
+        x: x, y: y, vx: 0, vy: 0, angulo: ang, vida: 200, vidaMax: 200, vivo: true,
         slots: [{ tipo: 'pistola', municao: WEAPONS.pistola.balas, reserva: 48 }, null],
         slotAtual: 0, recarregando: 0, cooldown: 0, agachado: false,
         kits: 1, colete: 0, eliminacoes: 0, colocacao: null, curando: 0,
         dashCd: 0, dashTempo: 0, passo: 0, movendo: false, ultimoDanoDe: null,
-        entrada: { mx: 0, my: 0, mira: ang + Math.PI, atirar: false, recarregar: false, curar: false, dash: false, correr: false, agachar: false, mirando: false, trocar: -1 },
+        entrada: { mx: 0, my: 0, mira: ang, atirar: false, recarregar: false, curar: false, dash: false, correr: false, agachar: false, mirando: false, trocar: -1 },
         ia: cfg.bot ? { alvoX: x, alvoY: y, pensar: rng() * 0.5, strafe: 1, trocaStrafe: 0 } : null
       });
     });
@@ -482,7 +639,7 @@
   }
 
   return {
-    WORLD: WORLD, WEAPONS: WEAPONS, BOT_NAMES: BOT_NAMES, COLORS: COLORS,
+    WORLD: WORLD, WEAPONS: WEAPONS, BOT_NAMES: BOT_NAMES, COLORS: COLORS, MAPAS: MAPAS,
     novaPartida: novaPartida, passo: passo, snapshot: snapshot, vivos: vivos
   };
 });

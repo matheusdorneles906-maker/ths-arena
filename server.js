@@ -1,6 +1,6 @@
 'use strict';
 /*
- * THS ARENA ROYALE 2D — servidor multiplayer online.
+ * THS ARENA ROYALE 3D — servidor multiplayer online.
  * Node + WebSocket. Salas por codigo de 4 letras (ate 8 jogadores reais,
  * todos no mesmo esquadrao), partida rapida, bots preenchem a ilha.
  * O servidor e autoritativo: roda o mesmo motor do jogo (engine.js) e
@@ -18,11 +18,11 @@ const TICK_MS = 50; // 20x/s
 const servidorHttp = http.createServer((req, res) => {
   if (req.url === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, jogo: 'THS ARENA ROYALE 2D', salas: salas.size }));
+    res.end(JSON.stringify({ ok: true, jogo: 'THS ARENA ROYALE 3D', salas: salas.size }));
     return;
   }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end('<h1>THS ARENA ROYALE 2D</h1><p>Servidor online do jogo. Abra o jogo no celular e toque em ONLINE.</p>');
+  res.end('<h1>THS ARENA ROYALE 3D</h1><p>Servidor online do jogo. Abra o jogo no celular e toque em ONLINE.</p>');
 });
 
 const wss = new WebSocketServer({ server: servidorHttp });
@@ -43,13 +43,13 @@ function enviar(ws, obj) {
 function enviarSala(sala) {
   const jogadores = [...sala.jogadores.values()].map((j) => ({ id: j.id, nome: j.nome }));
   sala.jogadores.forEach((j) => {
-    enviar(j.ws, { tipo: 'sala', codigo: sala.codigo, dono: sala.dono, meuId: j.id, jogadores });
+    enviar(j.ws, { tipo: 'sala', codigo: sala.codigo, dono: sala.dono, meuId: j.id, jogadores, mapa: sala.mapa || 'ilha' });
   });
 }
 function criarSala(dono, rapida) {
   const sala = {
     codigo: novoCodigo(), dono: dono.id, rapida: !!rapida,
-    jogadores: new Map(), estado: null, timer: null, encerradaEm: null
+    jogadores: new Map(), estado: null, timer: null, encerradaEm: null, mapa: 'ilha'
   };
   salas.set(sala.codigo, sala);
   return sala;
@@ -92,10 +92,10 @@ function iniciarPartida(sala) {
     const equipe = i < Math.max(0, 4 - humanos.length) ? 0 : (i % 2 === 0 ? 1 : 2);
     lutadores.push({ id: 'bot' + i + '_' + sala.codigo, nome: nomesBot[i % nomesBot.length], bot: true, equipe });
   }
-  sala.estado = E.novaPartida({ lutadores });
+  sala.estado = E.novaPartida({ lutadores, mapa: sala.mapa || 'ilha' });
   const foto = E.snapshot(sala.estado);
   sala.jogadores.forEach((j) => {
-    enviar(j.ws, { tipo: 'comecou', meuId: j.id, obstaculos: sala.estado.obstaculos, foto });
+    enviar(j.ws, { tipo: 'comecou', meuId: j.id, obstaculos: sala.estado.obstaculos, foto, mapa: sala.mapa || 'ilha' });
   });
   sala.timer = setInterval(() => {
     if (!salas.has(sala.codigo)) { clearInterval(sala.timer); return; }
@@ -123,7 +123,9 @@ wss.on('connection', (ws) => {
     if (msg.tipo === 'criar') {
       jogador.nome = nomeLimpo(msg.nome);
       sairDaSala(jogador);
-      entrarNaSala(criarSala(jogador, false), jogador);
+      const sala = criarSala(jogador, false);
+      if (E.MAPAS.indexOf(msg.mapa) >= 0) sala.mapa = msg.mapa;
+      entrarNaSala(sala, jogador);
       return;
     }
     if (msg.tipo === 'rapida') {
@@ -148,6 +150,23 @@ wss.on('connection', (ws) => {
       if (sala.jogadores.size >= MAX_JOGADORES_SALA) { enviar(ws, { tipo: 'erro', mensagem: 'Sala cheia (8 jogadores).' }); return; }
       sairDaSala(jogador);
       entrarNaSala(sala, jogador);
+      return;
+    }
+    if (msg.tipo === 'mapa') {
+      const sala = jogador.sala;
+      if (sala && sala.dono === jogador.id && !sala.estado && E.MAPAS.indexOf(msg.mapa) >= 0) {
+        sala.mapa = msg.mapa;
+        enviarSala(sala);
+      }
+      return;
+    }
+    if (msg.tipo === 'chat') {
+      const sala = jogador.sala;
+      const texto = String(msg.texto || '').replace(/[<>]/g, '').trim().slice(0, 120);
+      const agora = Date.now();
+      if (!sala || !texto || agora - (jogador.ultimoChat || 0) < 700) return;
+      jogador.ultimoChat = agora;
+      sala.jogadores.forEach((j) => enviar(j.ws, { tipo: 'chat', nome: jogador.nome, texto }));
       return;
     }
     if (msg.tipo === 'iniciar') {
@@ -180,5 +199,5 @@ wss.on('connection', (ws) => {
 });
 
 servidorHttp.listen(PORT, () => {
-  console.log('THS ARENA ROYALE 2D servidor na porta ' + PORT);
+  console.log('THS ARENA ROYALE 3D servidor na porta ' + PORT);
 });
