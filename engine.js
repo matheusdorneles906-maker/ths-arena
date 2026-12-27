@@ -20,6 +20,9 @@
   };
   var BOT_NAMES = ['Vortex', 'Luna', 'RafaZ', 'Kaito', 'BiaFPS', 'Trovão', 'NinjaBR', 'Sofia', 'Ghost', 'Pedrão', 'Mika', 'Zero', 'Fox', 'Duda', 'Rex'];
   var COLORS = ['#8b5cf6', '#06b6d4', '#f43f5e', '#f59e0b', '#22c55e', '#3b82f6', '#ec4899', '#eab308', '#14b8a6', '#f97316', '#a855f7', '#38bdf8'];
+  // personagens selecionaveis (v2.1.0): variantes do THEUS_01 + 2 por codigo
+  var PERSONAGENS = ['theus-roxo', 'theus-vermelho', 'theus-azul', 'mia', 'theus-dourado', 'brutus', 'theus-neve', 'theus-verde'];
+  var EMOTES = { dance_01: 3.4, wave_goodbye_01: 2.2, greet_01: 2.4, heart_pose: 2.6 };
 
   function mulberry(seed) {
     var a = seed >>> 0;
@@ -301,13 +304,15 @@
       }
       estado.lutadores.push({
         id: cfg.id, nome: cfg.nome, bot: !!cfg.bot, cor: cfg.cor || COLORS[idx % COLORS.length],
+        personagem: PERSONAGENS.indexOf(cfg.personagem) >= 0 ? cfg.personagem : PERSONAGENS[idx % PERSONAGENS.length],
         equipe: cfg.equipe || 0, principal: !!cfg.principal,
         x: x, y: y, vx: 0, vy: 0, angulo: ang, vida: 200, vidaMax: 200, vivo: true,
         slots: [{ tipo: 'pistola', municao: WEAPONS.pistola.balas, reserva: 48 }, null],
         slotAtual: 0, recarregando: 0, cooldown: 0, agachado: false,
         kits: 1, colete: 0, eliminacoes: 0, colocacao: null, curando: 0,
-        dashCd: 0, dashTempo: 0, passo: 0, movendo: false, ultimoDanoDe: null,
-        entrada: { mx: 0, my: 0, mira: ang, atirar: false, recarregar: false, curar: false, dash: false, correr: false, agachar: false, mirando: false, trocar: -1 },
+        dashCd: 0, dashTempo: 0, passo: 0, movendo: false, velocidade: 0, correndo: false,
+        emote: null, emoteAte: 0, ultimoDanoDe: null,
+        entrada: { mx: 0, my: 0, mira: ang, atirar: false, recarregar: false, curar: false, dash: false, correr: false, agachar: false, mirando: false, trocar: -1, emote: null },
         ia: cfg.bot ? { alvoX: x, alvoY: y, pensar: rng() * 0.5, strafe: 1, trocaStrafe: 0 } : null
       });
     });
@@ -553,7 +558,16 @@
       if (!bloqueadoX) l.x = nx;
       if (!bloqueadoY) l.y = ny;
       l.movendo = mag > 0.15 && (!bloqueadoX || !bloqueadoY);
-      if (l.movendo) l.passo += dt * (l.dashTempo > 0 ? 16 : 10);
+      l.velocidade = l.movendo ? mag * vel : 0;
+      l.correndo = !!(e.correr && l.movendo && !e.atirar);
+      if (l.movendo) l.passo += dt * (2.2 + l.velocidade / 26); // passada acompanha a velocidade
+      // emote: toca parado, cancela ao andar/atirar
+      if (e.emote && EMOTES[e.emote] && !l.movendo && !e.atirar) {
+        l.emote = e.emote; l.emoteAte = estado.tempo + EMOTES[e.emote];
+        estado.eventos.push({ tipo: 'emote', id: l.id, emote: e.emote });
+      }
+      e.emote = null;
+      if (l.movendo || e.atirar || estado.tempo > l.emoteAte) l.emote = null;
       if (typeof e.mira === 'number') l.angulo = e.mira;
       else if (mag > 0.15) l.angulo = Math.atan2(my, mx);
       if (e.atirar) atirar(estado, l);
@@ -628,6 +642,9 @@
           recarregando: l.recarregando > 0, kits: l.kits, colete: l.colete,
           eliminacoes: l.eliminacoes, colocacao: l.colocacao,
           movendo: l.movendo, passo: Math.round(l.passo * 10) / 10, curando: l.curando > 0,
+          personagem: l.personagem, dash: l.dashTempo > 0,
+          velocidade: Math.round(l.velocidade || 0), correndo: !!l.correndo,
+          emote: estado.encerrada && l.vivo && l.equipe === estado.vencedorEquipe ? 'dance_01' : l.emote,
           atirando: l.cooldown > 0 && l.vivo
         };
       }),
@@ -640,7 +657,7 @@
   }
 
   return {
-    WORLD: WORLD, WEAPONS: WEAPONS, BOT_NAMES: BOT_NAMES, COLORS: COLORS, MAPAS: MAPAS,
-    novaPartida: novaPartida, passo: passo, snapshot: snapshot, vivos: vivos
+    WORLD: WORLD, WEAPONS: WEAPONS, BOT_NAMES: BOT_NAMES, COLORS: COLORS, MAPAS: MAPAS, PERSONAGENS: PERSONAGENS,
+    EMOTES: EMOTES, novaPartida: novaPartida, passo: passo, snapshot: snapshot, vivos: vivos
   };
 });

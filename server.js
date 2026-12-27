@@ -72,6 +72,9 @@ function sairDaSala(jogador, avisar) {
   if (sala.dono === jogador.id) sala.dono = sala.jogadores.keys().next().value;
   if (avisar !== false && !sala.estado) enviarSala(sala);
 }
+const CORES_PERSONAGEM = { 'theus-roxo': '#a855f7', 'theus-vermelho': '#ef4444', 'theus-azul': '#06b6d4',
+  'theus-dourado': '#f59e0b', 'theus-neve': '#e2e8f0', 'theus-verde': '#22c55e', mia: '#ec4899', brutus: '#eab308' };
+function personagemLimpo(p) { return E.PERSONAGENS.indexOf(p) >= 0 ? p : 'theus-roxo'; }
 function nomeLimpo(nome) {
   const n = String(nome || 'Jogador').replace(/[<>"'&]/g, '').trim().slice(0, 14);
   return n || 'Jogador';
@@ -84,7 +87,8 @@ function iniciarPartida(sala) {
   const nomesBot = E.BOT_NAMES.filter((n) => usados.indexOf(n) < 0)
     .sort(() => Math.random() - 0.5);
   const lutadores = humanos.map((h) => ({
-    id: h.id, nome: h.nome, equipe: 0, principal: true, cor: '#e11d48'
+    id: h.id, nome: h.nome, equipe: 0, principal: true,
+    personagem: personagemLimpo(h.personagem), cor: CORES_PERSONAGEM[personagemLimpo(h.personagem)]
   }));
   const qtdBots = TOTAL_COMBATENTES - humanos.length;
   for (let i = 0; i < qtdBots; i++) {
@@ -114,14 +118,14 @@ function iniciarPartida(sala) {
 }
 
 wss.on('connection', (ws) => {
-  const jogador = { id: 'j' + proxId++, nome: 'Jogador', ws, sala: null };
+  const jogador = { id: 'j' + proxId++, nome: 'Jogador', personagem: 'theus-roxo', ws, sala: null };
   ws.on('message', (dados) => {
     let msg;
     try { msg = JSON.parse(dados.toString()); } catch (e) { return; }
     if (msg.tipo === 'ping') { enviar(ws, { tipo: 'pong', t: msg.t }); return; }
-    if (msg.tipo === 'ola') { jogador.nome = nomeLimpo(msg.nome); return; }
+    if (msg.tipo === 'ola') { jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem); return; }
     if (msg.tipo === 'criar') {
-      jogador.nome = nomeLimpo(msg.nome);
+      jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem);
       sairDaSala(jogador);
       const sala = criarSala(jogador, false);
       if (E.MAPAS.indexOf(msg.mapa) >= 0) sala.mapa = msg.mapa;
@@ -129,7 +133,7 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.tipo === 'rapida') {
-      jogador.nome = nomeLimpo(msg.nome);
+      jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem);
       sairDaSala(jogador);
       let sala = [...salas.values()].find((s) => s.rapida && !s.estado && s.jogadores.size < MAX_JOGADORES_SALA);
       if (!sala) sala = criarSala(jogador, true);
@@ -142,7 +146,7 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.tipo === 'entrar') {
-      jogador.nome = nomeLimpo(msg.nome);
+      jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem);
       const codigo = String(msg.codigo || '').toUpperCase().trim();
       const sala = salas.get(codigo);
       if (!sala) { enviar(ws, { tipo: 'erro', mensagem: 'Sala ' + codigo + ' não encontrada. Confira o código!' }); return; }
@@ -191,6 +195,7 @@ wss.on('connection', (ws) => {
       eu.entrada.agachar = !!msg.agachar;
       eu.entrada.mirando = !!msg.mirando;
       if (typeof msg.trocar === 'number' && msg.trocar >= 0) eu.entrada.trocar = msg.trocar;
+      if (msg.emote && E.EMOTES[msg.emote]) eu.entrada.emote = msg.emote;
       return;
     }
   });
