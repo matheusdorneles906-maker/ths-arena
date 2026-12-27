@@ -1,0 +1,184 @@
+'use strict';
+/*
+ * THS ARENA ROYALE 2D — servidor multiplayer online.
+ * Node + WebSocket. Salas por codigo de 4 letras (ate 8 jogadores reais,
+ * todos no mesmo esquadrao), partida rapida, bots preenchem a ilha.
+ * O servidor e autoritativo: roda o mesmo motor do jogo (engine.js) e
+ * decide vida, dano, zona, mortes e vencedor. Cliente so manda comandos.
+ */
+const http = require('http');
+const { WebSocketServer } = require('ws');
+const E = require('./engine.js');
+
+const PORT = process.env.PORT || 3000;
+const MAX_JOGADORES_SALA = 8;
+const TOTAL_COMBATENTES = 12; // humanos + bots
+const TICK_MS = 50; // 20x/s
+
+const servidorHttp = http.createServer((req, res) => {
+  if (req.url === '/api/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, jogo: 'THS ARENA ROYALE 2D', salas: salas.size }));
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end('<h1>THS ARENA ROYALE 2D</h1><p>Servidor online do jogo. Abra o jogo no celular e toque em ONLINE.</p>');
+});
+
+const wss = new WebSocketServer({ server: servidorHttp });
+const salas = new Map(); // codigo -> sala
+let proxId = 1;
+
+function novoCodigo() {
+  const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  let codigo;
+  do {
+    codigo = Array.from({ length: 4 }, () => letras[(Math.random() * letras.length) | 0]).join('');
+  } while (salas.has(codigo));
+  return codigo;
+}
+function enviar(ws, obj) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+function enviarSala(sala) {
+  const jogadores = [...sala.jogadores.values()].map((j) => ({ id: j.id, nome: j.nome }));
+  sala.jogadores.forEach((j) => {
+    enviar(j.ws, { tipo: 'sala', codigo: sala.codigo, dono: sala.dono, meuId: j.id, jogadores });
+  });
+}
+function criarSala(dono, rapida) {
+  const sala = {
+    codigo: novoCodigo(), dono: dono.id, rapida: !!rapida,
+    jogadores: new Map(), estado: null, timer: null, encerradaEm: null
+  };
+  salas.set(sala.codigo, sala);
+  return sala;
+}
+function entrarNaSala(sala, jogador) {
+  jogador.sala = sala;
+  sala.jogadores.set(jogador.id, jogador);
+  enviarSala(sala);
+}
+function sairDaSala(jogador, avisar) {
+  const sala = jogador.sala;
+  if (!sala) return;
+  sala.jogadores.delete(jogador.id);
+  jogador.sala = null;
+  if (sala.jogadores.size === 0) {
+    if (sala.timer) clearInterval(sala.timer);
+    salas.delete(sala.codigo);
+    return;
+  }
+  if (sala.dono === jogador.id) sala.dono = sala.jogadores.keys().next().value;
+  if (avisar !== false && !sala.estado) enviarSala(sala);
+}
+function nomeLimpo(nome) {
+  const n = String(nome || 'Jogador').replace(/[<>"'&]/g, '').trim().slice(0, 14);
+  return n || 'Jogador';
+}
+
+function iniciarPartida(sala) {
+  if (sala.estado) return;
+  const humanos = [...sala.jogadores.values()];
+  const usados = humanos.map((h) => h.nome);
+  const nomesBot = E.BOT_NAMES.filter((n) => usados.indexOf(n) < 0)
+    .sort(() => Math.random() - 0.5);
+  const lutadores = humanos.map((h) => ({
+    id: h.id, nome: h.nome, equipe: 0, principal: true, cor: '#e11d48'
+  }));
+  const qtdBots = TOTAL_COMBATENTES - humanos.length;
+  for (let i = 0; i < qtdBots; i++) {
+    // 3 bots aliados completam o esquadrao (se houver vaga), resto e inimigo
+    const equipe = i < Math.max(0, 4 - humanos.length) ? 0 : (i % 2 === 0 ? 1 : 2);
+    lutadores.push({ id: 'bot' + i + '_' + sala.codigo, nome: nomesBot[i % nomesBot.length], bot: true, equipe });
+  }
+  sala.estado = E.novaPartida({ lutadores });
+  const foto = E.snapshot(sala.estado);
+  sala.jogadores.forEach((j) => {
+    enviar(j.ws, { tipo: 'comecou', meuId: j.id, obstaculos: sala.estado.obstaculos, foto });
+  });
+  sala.timer = setInterval(() => {
+    if (!salas.has(sala.codigo)) { clearInterval(sala.timer); return; }
+    E.passo(sala.estado, TICK_MS / 1000);
+    const snap = E.snapshot(sala.estado);
+    sala.jogadores.forEach((j) => enviar(j.ws, { tipo: 'estado', foto: snap }));
+    if (sala.estado.encerrada) {
+      if (!sala.encerradaEm) sala.encerradaEm = Date.now();
+      if (Date.now() - sala.encerradaEm > 15000) {
+        clearInterval(sala.timer);
+        sala.jogadores.forEach((j) => { j.sala = null; enviar(j.ws, { tipo: 'salaEncerrada' }); });
+        salas.delete(sala.codigo);
+      }
+    }
+  }, TICK_MS);
+}
+
+wss.on('connection', (ws) => {
+  const jogador = { id: 'j' + proxId++, nome: 'Jogador', ws, sala: null };
+  ws.on('message', (dados) => {
+    let msg;
+    try { msg = JSON.parse(dados.toString()); } catch (e) { return; }
+    if (msg.tipo === 'ping') { enviar(ws, { tipo: 'pong', t: msg.t }); return; }
+    if (msg.tipo === 'ola') { jogador.nome = nomeLimpo(msg.nome); return; }
+    if (msg.tipo === 'criar') {
+      jogador.nome = nomeLimpo(msg.nome);
+      sairDaSala(jogador);
+      entrarNaSala(criarSala(jogador, false), jogador);
+      return;
+    }
+    if (msg.tipo === 'rapida') {
+      jogador.nome = nomeLimpo(msg.nome);
+      sairDaSala(jogador);
+      let sala = [...salas.values()].find((s) => s.rapida && !s.estado && s.jogadores.size < MAX_JOGADORES_SALA);
+      if (!sala) sala = criarSala(jogador, true);
+      entrarNaSala(sala, jogador);
+      // partida rapida comeca sozinha em 6s (da tempo de mais gente entrar)
+      if (!sala.inicioAgendado) {
+        sala.inicioAgendado = setTimeout(() => { if (salas.has(sala.codigo)) iniciarPartida(sala); }, 6000);
+        sala.jogadores.forEach((j) => enviar(j.ws, { tipo: 'erro', mensagem: 'Partida rápida começa em 6 segundos... ⏳' }));
+      }
+      return;
+    }
+    if (msg.tipo === 'entrar') {
+      jogador.nome = nomeLimpo(msg.nome);
+      const codigo = String(msg.codigo || '').toUpperCase().trim();
+      const sala = salas.get(codigo);
+      if (!sala) { enviar(ws, { tipo: 'erro', mensagem: 'Sala ' + codigo + ' não encontrada. Confira o código!' }); return; }
+      if (sala.estado) { enviar(ws, { tipo: 'erro', mensagem: 'Essa partida já começou. Peça um código novo!' }); return; }
+      if (sala.jogadores.size >= MAX_JOGADORES_SALA) { enviar(ws, { tipo: 'erro', mensagem: 'Sala cheia (8 jogadores).' }); return; }
+      sairDaSala(jogador);
+      entrarNaSala(sala, jogador);
+      return;
+    }
+    if (msg.tipo === 'iniciar') {
+      const sala = jogador.sala;
+      if (sala && sala.dono === jogador.id) iniciarPartida(sala);
+      return;
+    }
+    if (msg.tipo === 'entrada') {
+      const sala = jogador.sala;
+      if (!sala || !sala.estado) return;
+      const eu = sala.estado.lutadores.find((l) => l.id === jogador.id);
+      if (!eu || !eu.vivo) return;
+      const num = (v, min, max) => Math.max(min, Math.min(max, Number(v) || 0));
+      eu.entrada.mx = num(msg.mx, -1, 1);
+      eu.entrada.my = num(msg.my, -1, 1);
+      if (typeof msg.mira === 'number' && isFinite(msg.mira)) eu.entrada.mira = msg.mira;
+      eu.entrada.atirar = !!msg.atirar;
+      eu.entrada.recarregar = !!msg.recarregar;
+      eu.entrada.curar = !!msg.curar;
+      eu.entrada.dash = !!msg.dash;
+      eu.entrada.correr = !!msg.correr;
+      eu.entrada.agachar = !!msg.agachar;
+      eu.entrada.mirando = !!msg.mirando;
+      if (typeof msg.trocar === 'number' && msg.trocar >= 0) eu.entrada.trocar = msg.trocar;
+      return;
+    }
+  });
+  ws.on('close', () => sairDaSala(jogador));
+  ws.on('error', () => sairDaSala(jogador));
+});
+
+servidorHttp.listen(PORT, () => {
+  console.log('THS ARENA ROYALE 2D servidor na porta ' + PORT);
+});

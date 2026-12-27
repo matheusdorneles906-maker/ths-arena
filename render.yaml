@@ -1,0 +1,22 @@
+# THS ARENA ROYALE 2D — servidor multiplayer online (Render Blueprint)
+# No Render: New > Blueprint > conecte o repositorio ths-arena > Apply.
+# IMPORTANTE: manter o nome do servico "ths-arena-2d" — o APK ja vem com
+# esse endereco embutido e escondido, e conecta sozinho ao abrir o Online.
+# Plano free dorme quando fica ocioso e acorda na primeira conexao
+# (pode levar ate ~1 minuto; o jogo mostra "Conectando ao servidor...").
+services:
+  - type: web
+    name: ths-arena-2d
+    runtime: node
+    plan: free
+    region: virginia
+    branch: main
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
