@@ -627,7 +627,8 @@
           slotAtual: l.slotAtual, agachado: l.agachado,
           recarregando: l.recarregando > 0, kits: l.kits, colete: l.colete,
           eliminacoes: l.eliminacoes, colocacao: l.colocacao,
-          movendo: l.movendo, passo: Math.round(l.passo * 10) / 10, curando: l.curando > 0
+          movendo: l.movendo, passo: Math.round(l.passo * 10) / 10, curando: l.curando > 0,
+          atirando: l.cooldown > 0 && l.vivo
         };
       }),
       balas: estado.balas.map(function (b) {
