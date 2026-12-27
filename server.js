@@ -18,7 +18,7 @@ const TICK_MS = 50; // 20x/s
 const servidorHttp = http.createServer((req, res) => {
   if (req.url === '/api/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, jogo: 'THS ARENA ROYALE 3D', salas: salas.size }));
+    res.end(JSON.stringify({ ok: true, jogo: 'THS ARENA ROYALE 3D', salas: salas.size, perfis: perfis.size }));
     return;
   }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -27,6 +27,11 @@ const servidorHttp = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server: servidorHttp });
 const salas = new Map(); // codigo -> sala
+// Perfis publicos por ID do jogador, em MEMORIA enquanto o servidor estiver
+// no ar (plano gratuito sem banco permanente): avatar, nivel, patente,
+// estatisticas publicas e curtidas recebidas.
+const perfis = new Map(); // jogadorId -> perfil
+const curtidasFeitas = new Set(); // "quemId>alvoId" (1 curtida por par)
 let proxId = 1;
 
 function novoCodigo() {
@@ -40,8 +45,17 @@ function novoCodigo() {
 function enviar(ws, obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
 }
+function perfilPublicoDe(j) {
+  const p = j.jogadorId ? perfis.get(j.jogadorId) : null;
+  return {
+    id: j.id, nome: j.nome, jogadorId: j.jogadorId || null,
+    avatar: p ? p.avatar : 0, personagem: personagemLimpo(j.personagem),
+    nivel: p ? p.nivel : null, pontosRank: p ? p.pontosRank : null,
+    curtidas: p ? p.curtidas : 0, stats: p ? p.stats : null
+  };
+}
 function enviarSala(sala) {
-  const jogadores = [...sala.jogadores.values()].map((j) => ({ id: j.id, nome: j.nome }));
+  const jogadores = [...sala.jogadores.values()].map(perfilPublicoDe);
   sala.jogadores.forEach((j) => {
     enviar(j.ws, { tipo: 'sala', codigo: sala.codigo, dono: sala.dono, meuId: j.id, jogadores, mapa: sala.mapa || 'ilha' });
   });
@@ -75,6 +89,36 @@ function sairDaSala(jogador, avisar) {
 const CORES_PERSONAGEM = { 'theus-roxo': '#a855f7', 'theus-vermelho': '#ef4444', 'theus-azul': '#06b6d4',
   'theus-dourado': '#f59e0b', 'theus-neve': '#e2e8f0', 'theus-verde': '#22c55e', mia: '#ec4899', brutus: '#eab308' };
 function personagemLimpo(p) { return E.PERSONAGENS.indexOf(p) >= 0 ? p : 'theus-roxo'; }
+function numLimpo(v, min, max) {
+  const n = Math.floor(Number(v) || 0);
+  return Math.max(min, Math.min(max, n));
+}
+function aplicarPerfil(jogador, msg) {
+  jogador.nome = nomeLimpo(msg.nome);
+  jogador.personagem = personagemLimpo(msg.personagem);
+  const p = msg.perfil;
+  if (!p || typeof p !== 'object') return;
+  const id = String(p.jogadorId || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 16);
+  if (!id) return;
+  jogador.jogadorId = id;
+  const anterior = perfis.get(id);
+  const st = (p.stats && typeof p.stats === 'object') ? p.stats : {};
+  perfis.set(id, {
+    jogadorId: id, nome: jogador.nome,
+    avatar: numLimpo(p.avatar, 0, 31),
+    personagem: personagemLimpo(p.personagem || msg.personagem),
+    nivel: numLimpo(p.nivel, 1, 999),
+    pontosRank: numLimpo(p.pontosRank, 0, 999999),
+    // curtidas: o maior entre o que o aparelho salvou e o que o servidor contou
+    curtidas: Math.max(anterior ? anterior.curtidas : 0, numLimpo(p.curtidas, 0, 999999)),
+    stats: {
+      partidas: numLimpo(st.partidas, 0, 999999), vitorias: numLimpo(st.vitorias, 0, 999999),
+      eliminacoes: numLimpo(st.eliminacoes, 0, 999999), mortes: numLimpo(st.mortes, 0, 999999),
+      eliminacoesCabeca: numLimpo(st.eliminacoesCabeca, 0, 999999)
+    },
+    atualizadoEm: Date.now()
+  });
+}
 function nomeLimpo(nome) {
   const n = String(nome || 'Jogador').replace(/[<>"'&]/g, '').trim().slice(0, 14);
   return n || 'Jogador';
@@ -86,10 +130,15 @@ function iniciarPartida(sala) {
   const usados = humanos.map((h) => h.nome);
   const nomesBot = E.BOT_NAMES.filter((n) => usados.indexOf(n) < 0)
     .sort(() => Math.random() - 0.5);
-  const lutadores = humanos.map((h) => ({
-    id: h.id, nome: h.nome, equipe: 0, principal: true,
-    personagem: personagemLimpo(h.personagem), cor: CORES_PERSONAGEM[personagemLimpo(h.personagem)]
-  }));
+  const lutadores = humanos.map((h) => {
+    const pub = perfilPublicoDe(h);
+    return {
+      id: h.id, nome: h.nome, equipe: 0, principal: true,
+      personagem: personagemLimpo(h.personagem), cor: CORES_PERSONAGEM[personagemLimpo(h.personagem)],
+      avatar: pub.avatar, jogadorId: pub.jogadorId, nivel: pub.nivel,
+      pontosRank: pub.pontosRank, statsPub: pub.stats, curtidas: pub.curtidas
+    };
+  });
   const qtdBots = TOTAL_COMBATENTES - humanos.length;
   for (let i = 0; i < qtdBots; i++) {
     // 3 bots aliados completam o esquadrao (se houver vaga), resto e inimigo
@@ -118,14 +167,35 @@ function iniciarPartida(sala) {
 }
 
 wss.on('connection', (ws) => {
-  const jogador = { id: 'j' + proxId++, nome: 'Jogador', personagem: 'theus-roxo', ws, sala: null };
+  const jogador = { id: 'j' + proxId++, nome: 'Jogador', personagem: 'theus-roxo', jogadorId: null, ws, sala: null };
   ws.on('message', (dados) => {
     let msg;
     try { msg = JSON.parse(dados.toString()); } catch (e) { return; }
     if (msg.tipo === 'ping') { enviar(ws, { tipo: 'pong', t: msg.t }); return; }
-    if (msg.tipo === 'ola') { jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem); return; }
+    if (msg.tipo === 'ola') {
+      aplicarPerfil(jogador, msg);
+      if (jogador.sala && !jogador.sala.estado) enviarSala(jogador.sala);
+      return;
+    }
+    if (msg.tipo === 'curtir') {
+      const alvoId = String(msg.alvoId || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 16);
+      if (!jogador.jogadorId || !alvoId || alvoId === jogador.jogadorId) return;
+      const alvo = perfis.get(alvoId);
+      if (!alvo) return;
+      const chave = jogador.jogadorId + '>' + alvoId;
+      if (!curtidasFeitas.has(chave)) {
+        curtidasFeitas.add(chave);
+        alvo.curtidas++;
+      }
+      enviar(ws, { tipo: 'curtidas', jogadorId: alvoId, curtidas: alvo.curtidas });
+      // avisa o alvo se estiver conectado (em qualquer sala)
+      salas.forEach((sala) => sala.jogadores.forEach((j) => {
+        if (j.jogadorId === alvoId) enviar(j.ws, { tipo: 'curtidas', jogadorId: alvoId, curtidas: alvo.curtidas });
+      }));
+      return;
+    }
     if (msg.tipo === 'criar') {
-      jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem);
+      aplicarPerfil(jogador, msg);
       sairDaSala(jogador);
       const sala = criarSala(jogador, false);
       if (E.MAPAS.indexOf(msg.mapa) >= 0) sala.mapa = msg.mapa;
@@ -133,7 +203,7 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.tipo === 'rapida') {
-      jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem);
+      aplicarPerfil(jogador, msg);
       sairDaSala(jogador);
       let sala = [...salas.values()].find((s) => s.rapida && !s.estado && s.jogadores.size < MAX_JOGADORES_SALA);
       if (!sala) sala = criarSala(jogador, true);
@@ -146,7 +216,7 @@ wss.on('connection', (ws) => {
       return;
     }
     if (msg.tipo === 'entrar') {
-      jogador.nome = nomeLimpo(msg.nome); jogador.personagem = personagemLimpo(msg.personagem);
+      aplicarPerfil(jogador, msg);
       const codigo = String(msg.codigo || '').toUpperCase().trim();
       const sala = salas.get(codigo);
       if (!sala) { enviar(ws, { tipo: 'erro', mensagem: 'Sala ' + codigo + ' não encontrada. Confira o código!' }); return; }

@@ -305,11 +305,15 @@
       estado.lutadores.push({
         id: cfg.id, nome: cfg.nome, bot: !!cfg.bot, cor: cfg.cor || COLORS[idx % COLORS.length],
         personagem: PERSONAGENS.indexOf(cfg.personagem) >= 0 ? cfg.personagem : PERSONAGENS[idx % PERSONAGENS.length],
+        avatar: (typeof cfg.avatar === 'number' && cfg.avatar >= 0 && cfg.avatar < 32) ? cfg.avatar | 0 : (idx * 7 + 3) % 32,
+        jogadorId: cfg.jogadorId || null, nivel: cfg.nivel || null,
+        pontosRank: typeof cfg.pontosRank === 'number' ? cfg.pontosRank : null,
+        statsPub: cfg.statsPub || null, curtidas: cfg.curtidas || 0,
         equipe: cfg.equipe || 0, principal: !!cfg.principal,
         x: x, y: y, vx: 0, vy: 0, angulo: ang, vida: 200, vidaMax: 200, vivo: true,
         slots: [{ tipo: 'pistola', municao: WEAPONS.pistola.balas, reserva: 48 }, null],
         slotAtual: 0, recarregando: 0, cooldown: 0, agachado: false,
-        kits: 1, colete: 0, eliminacoes: 0, colocacao: null, curando: 0,
+        kits: 1, colete: 0, eliminacoes: 0, eliminacoesCabeca: 0, tirosCabeca: 0, colocacao: null, curando: 0,
         dashCd: 0, dashTempo: 0, passo: 0, movendo: false, velocidade: 0, correndo: false,
         emote: null, emoteAte: 0, ultimoDanoDe: null,
         entrada: { mx: 0, my: 0, mira: ang, atirar: false, recarregar: false, curar: false, dash: false, correr: false, agachar: false, mirando: false, trocar: -1, emote: null },
@@ -326,13 +330,13 @@
     return estado.lutadores.filter(function (l) { return l.vivo; });
   }
 
-  function aplicarDano(estado, vitima, dano, atacanteId, causa) {
+  function aplicarDano(estado, vitima, dano, atacanteId, causa, cabeca) {
     if (!vitima.vivo || estado.encerrada) return;
     var final = dano * (1 - vitima.colete * 0.18);
     vitima.vida -= final;
     vitima.curando = 0;
     if (atacanteId) vitima.ultimoDanoDe = atacanteId;
-    estado.eventos.push({ tipo: 'dano', id: vitima.id, x: vitima.x, y: vitima.y, valor: Math.round(final) });
+    estado.eventos.push({ tipo: 'dano', id: vitima.id, x: vitima.x, y: vitima.y, valor: Math.round(final), cabeca: !!cabeca, atacanteId: atacanteId || null });
     if (vitima.vida <= 0) {
       vitima.vida = 0; vitima.vivo = false;
       var restantes = vivos(estado).length;
@@ -341,11 +345,14 @@
       vitima.colocacao = Object.keys(equipesVivas).length + (equipesVivas[vitima.equipe] ? 0 : 1);
       var matador = null;
       estado.lutadores.forEach(function (l) { if (l.id === atacanteId) matador = l; });
-      if (matador && matador.id !== vitima.id) matador.eliminacoes++;
+      if (matador && matador.id !== vitima.id) {
+        matador.eliminacoes++;
+        if (cabeca) matador.eliminacoesCabeca++;
+      }
       estado.eventos.push({
         tipo: 'morte', id: vitima.id, nome: vitima.nome,
         matadorId: matador ? matador.id : null, matadorNome: matador ? matador.nome : (causa === 'zona' ? 'A zona' : '—'),
-        causa: causa || 'tiro', x: vitima.x, y: vitima.y
+        causa: causa || 'tiro', cabeca: !!cabeca, x: vitima.x, y: vitima.y
       });
       // solta kit e arma onde caiu
       estado.loot.push({ id: 10000 + estado.proxBala++, item: 'kit', x: Math.round(vitima.x + 18), y: Math.round(vitima.y) });
@@ -611,7 +618,12 @@
           var alvo = estado.lutadores[j];
           if (!alvo.vivo || alvo.id === b.dono || alvo.equipe === b.equipe) continue;
           if (dist2(b.x, b.y, alvo.x, alvo.y) < 21 * 21) {
-            aplicarDano(estado, alvo, b.dano, b.dono, 'tiro');
+            var cabeca = dist2(b.x, b.y, alvo.x, alvo.y) < 9 * 9;
+            if (cabeca) {
+              var atirador = estado.lutadores.filter(function (l2) { return l2.id === b.dono; })[0];
+              if (atirador) atirador.tirosCabeca++;
+            }
+            aplicarDano(estado, alvo, cabeca ? b.dano * 1.6 : b.dano, b.dono, 'tiro', cabeca);
             morreu = true; break;
           }
         }
@@ -640,7 +652,9 @@
           slots: l.slots.map(function (sl3) { return sl3 ? { tipo: sl3.tipo, municao: sl3.municao, reserva: sl3.reserva } : null; }),
           slotAtual: l.slotAtual, agachado: l.agachado,
           recarregando: l.recarregando > 0, kits: l.kits, colete: l.colete,
-          eliminacoes: l.eliminacoes, colocacao: l.colocacao,
+          eliminacoes: l.eliminacoes, eliminacoesCabeca: l.eliminacoesCabeca, tirosCabeca: l.tirosCabeca,
+          colocacao: l.colocacao, avatar: l.avatar, jogadorId: l.jogadorId, nivel: l.nivel,
+          pontosRank: l.pontosRank, statsPub: l.statsPub, curtidas: l.curtidas,
           movendo: l.movendo, passo: Math.round(l.passo * 10) / 10, curando: l.curando > 0,
           personagem: l.personagem, dash: l.dashTempo > 0,
           velocidade: Math.round(l.velocidade || 0), correndo: !!l.correndo,
