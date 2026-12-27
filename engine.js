@@ -15,7 +15,8 @@
     pistola:  { nome: 'Pistola',  dano: 23, cadencia: 0.28, balas: 12, recarga: 1.1, vel: 720,  alcance: 520, dispersao: 0.045, projeteis: 1, auto: false, cor: '#ffd166' },
     rifle:    { nome: 'Rifle',    dano: 21, cadencia: 0.11, balas: 30, recarga: 1.6, vel: 860,  alcance: 640, dispersao: 0.055, projeteis: 1, auto: true,  cor: '#4cc9f0' },
     escopeta: { nome: 'Escopeta', dano: 17, cadencia: 0.85, balas: 6,  recarga: 2.0, vel: 640,  alcance: 330, dispersao: 0.16,  projeteis: 6, auto: false, cor: '#ff8fa3' },
-    sniper:   { nome: 'Sniper',   dano: 105, cadencia: 1.5, balas: 5,  recarga: 2.4, vel: 1250, alcance: 980, dispersao: 0.004, projeteis: 1, auto: false, cor: '#c77dff' },
+    sniper:   { nome: 'Sniper AWM', dano: 105, cadencia: 1.5, balas: 5, recarga: 2.4, vel: 1250, alcance: 980, dispersao: 0.004, projeteis: 1, auto: false, cor: '#c77dff' },
+    smg:      { nome: 'Submetralhadora', dano: 14, cadencia: 0.065, balas: 36, recarga: 1.4, vel: 780, alcance: 500, dispersao: 0.085, projeteis: 1, auto: true, cor: '#34d399' },
     punho:    { nome: 'Punho',    dano: 34, cadencia: 0.45, balas: 0,  recarga: 0,   vel: 0,    alcance: 52,  dispersao: 0,     projeteis: 0, auto: false, cor: '#ffffff' }
   };
   var BOT_NAMES = ['Vortex', 'Luna', 'RafaZ', 'Kaito', 'BiaFPS', 'Trovão', 'NinjaBR', 'Sofia', 'Ghost', 'Pedrão', 'Mika', 'Zero', 'Fox', 'Duda', 'Rex'];
@@ -118,8 +119,8 @@
     var loot = [], id = 1;
     var famosos = [[2000, 440], [2050, 600], [385, 815], [490, 740], [1200, 1100], [1310, 1290], [1200, 370], [1760, 1700]];
     var comuns = [[470, 1980], [1600, 1640], [760, 500], [1750, 980], [900, 1620], [1500, 2050], [620, 1450], [1050, 1980]];
-    var armasBoas = ['rifle', 'rifle', 'sniper', 'escopeta', 'rifle', 'sniper'];
-    var armas = ['pistola', 'pistola', 'rifle', 'rifle', 'escopeta', 'sniper'];
+    var armasBoas = ['rifle', 'smg', 'sniper', 'escopeta', 'rifle', 'smg'];
+    var armas = ['pistola', 'smg', 'rifle', 'pistola', 'escopeta', 'sniper'];
     for (var j = 0; j < 68; j++) {
       var famoso = j < 34;
       var ancora = famoso ? famosos[j % famosos.length] : comuns[j % comuns.length];
@@ -223,8 +224,8 @@
       colocadas++;
     }
     var loot = [], id = 1;
-    var armasBoas = ['rifle', 'rifle', 'sniper', 'escopeta', 'rifle', 'sniper'];
-    var armas = ['pistola', 'pistola', 'rifle', 'rifle', 'escopeta', 'sniper'];
+    var armasBoas = ['rifle', 'smg', 'sniper', 'escopeta', 'rifle', 'smg'];
+    var armas = ['pistola', 'smg', 'rifle', 'pistola', 'escopeta', 'sniper'];
     for (var j = 0; j < 68; j++) {
       var famoso = j < 34;
       var ancora = famosos[j % famosos.length];
@@ -267,11 +268,14 @@
     var mapa = gerarMapa(rng, mapaId);
     var estado = {
       tempo: 0, encerrada: false, vencedorId: null, mapa: mapaId,
+      modo: opcoes.modo === 'contra' ? 'contra' : 'br',
+      placar: { 0: 0, 1: 0 }, rodada: 1, rodadaPausa: 0,
       obstaculos: mapa.obstaculos, loot: mapa.loot,
       lutadores: [], balas: [], eventos: [],
       zona: { x: WORLD / 2, y: WORLD / 2, r: WORLD * 0.72, alvoX: WORLD / 2, alvoY: WORLD / 2, alvoR: WORLD * 0.72, fase: 0, timer: 26, encolhendo: false, dps: 2 },
       rng: rng, proxBala: 1
     };
+    if (estado.modo === 'contra') { estado.zona.r = 1750; estado.zona.alvoR = 1750; estado.zona.timer = 9999; }
     var nomesBot = BOT_NAMES.slice();
     var equipes = [];
     (opcoes.lutadores || []).forEach(function (cfg) {
@@ -283,7 +287,10 @@
       var eq = cfg.equipe || 0;
       var posEquipe = contagemEquipe[eq] = (contagemEquipe[eq] || 0) + 1;
       var spawns = [[540, 1760], [1820, 820], [560, 560], [1820, 1980], [1200, 520], [1200, 1980]];
-      var spawn = spawns[equipes.indexOf(eq) % spawns.length];
+      var idxEq = equipes.indexOf(eq);
+      var spawn = equipes.length > 6
+        ? [1200 + Math.cos(idxEq / equipes.length * Math.PI * 2) * 760, 1200 + Math.sin(idxEq / equipes.length * Math.PI * 2) * 760]
+        : spawns[idxEq % spawns.length];
       var cx = spawn[0], cy = spawn[1];
       var ang = Math.atan2(WORLD / 2 - cy, WORLD / 2 - cx);
       var x = cx + ((posEquipe - 1) % 2) * 74 - 37 + (rng() - 0.5) * 26;
@@ -309,6 +316,7 @@
         jogadorId: cfg.jogadorId || null, nivel: cfg.nivel || null,
         pontosRank: typeof cfg.pontosRank === 'number' ? cfg.pontosRank : null,
         statsPub: cfg.statsPub || null, curtidas: cfg.curtidas || 0,
+        visual: cfg.visual || null, spawnX: x, spawnY: y, spawnAngulo: ang, tiros: 0, acertos: 0,
         equipe: cfg.equipe || 0, principal: !!cfg.principal,
         x: x, y: y, vx: 0, vy: 0, angulo: ang, vida: 200, vidaMax: 200, vivo: true,
         slots: [{ tipo: 'pistola', municao: WEAPONS.pistola.balas, reserva: 48 }, null],
@@ -356,7 +364,22 @@
       });
       // solta kit e arma onde caiu
       estado.loot.push({ id: 10000 + estado.proxBala++, item: 'kit', x: Math.round(vitima.x + 18), y: Math.round(vitima.y) });
-      if (Object.keys(equipesVivas).length <= 1) {
+      if (Object.keys(equipesVivas).length <= 1 && estado.modo === 'contra' && !estado.rodadaPausa) {
+        var vencedorRodada = vivos(estado)[0] ? vivos(estado)[0].equipe : (vitima.equipe === 0 ? 1 : 0);
+        estado.placar[vencedorRodada] = (estado.placar[vencedorRodada] || 0) + 1;
+        estado.eventos.push({ tipo: 'rodada', vencedorEquipe: vencedorRodada,
+          placar: { 0: estado.placar[0] || 0, 1: estado.placar[1] || 0 }, rodada: estado.rodada });
+        if (estado.placar[vencedorRodada] >= 4) {
+          estado.encerrada = true;
+          estado.vencedorEquipe = vencedorRodada;
+          estado.vencedorId = vivos(estado)[0] ? vivos(estado)[0].id : null;
+          vivos(estado).forEach(function (o) { o.colocacao = 1; });
+          estado.lutadores.forEach(function (o) { if (o.equipe !== vencedorRodada) o.colocacao = 2; });
+          estado.eventos.push({ tipo: 'fim', vencedorId: estado.vencedorId, vencedorEquipe: vencedorRodada });
+        } else {
+          estado.rodadaPausa = 3.2;
+        }
+      } else if (Object.keys(equipesVivas).length <= 1 && estado.modo !== 'contra') {
         estado.encerrada = true;
         var ultimo = vivos(estado)[0];
         estado.vencedorId = ultimo ? ultimo.id : null;
@@ -383,10 +406,12 @@
       });
       return;
     }
-    if (!slot || slot.municao <= 0) { iniciarRecarga(l); return; }
+    if (!slot || slot.municao <= 0) { if (l.entrada.recarregarAuto !== false) iniciarRecarga(l); return; }
     l.cooldown = arma.cadencia;
     slot.municao--;
-    var precisao = (l.agachado ? 0.45 : 1) * (l.entrada.mirando ? 0.4 : 1);
+    l.tiros++;
+    var precisao = (l.agachado ? 0.45 : 1) * (l.entrada.mirando ? 0.4 : 1) *
+      clamp(typeof l.entrada.precisao === 'number' ? l.entrada.precisao : 1, 0.45, 1.6);
     for (var i = 0; i < arma.projeteis; i++) {
       var ang = l.angulo + (estado.rng() - 0.5) * 2 * arma.dispersao * precisao;
       estado.balas.push({
@@ -397,7 +422,7 @@
       });
     }
     estado.eventos.push({ tipo: 'tiro', id: l.id, x: l.x, y: l.y, arma: tipo });
-    if (slot.municao === 0) iniciarRecarga(l);
+    if (slot.municao === 0 && l.entrada.recarregarAuto !== false) iniciarRecarga(l);
   }
   function iniciarRecarga(l) {
     var slot = slotDe(l);
@@ -411,7 +436,7 @@
     ia.pensar -= dt; ia.trocaStrafe -= dt;
     if (ia.trocaStrafe <= 0) { ia.strafe = estado.rng() < 0.5 ? -1 : 1; ia.trocaStrafe = 0.8 + estado.rng() * 1.4; }
     // inimigo visivel mais proximo
-    var inimigo = null, melhor = 560 * 560;
+    var inimigo = null, melhor = 720 * 720;
     estado.lutadores.forEach(function (o) {
       if (o.id === l.id || !o.vivo || o.equipe === l.equipe) return;
       var d = dist2(l.x, l.y, o.x, o.y);
@@ -435,7 +460,7 @@
       e.mx = Math.cos(angAlvo) * radial + Math.cos(angAlvo + Math.PI / 2) * ia.strafe * 0.75;
       e.my = Math.sin(angAlvo) * radial + Math.sin(angAlvo + Math.PI / 2) * ia.strafe * 0.75;
       var alcance = WEAPONS[armaDe(l)].alcance * 0.92;
-      if (dInimigo < alcance && !pontoBloqueado(estado.obstaculos, (l.x + inimigo.x) / 2, (l.y + inimigo.y) / 2)) {
+      if (dInimigo < alcance && (dInimigo < 240 || !pontoBloqueado(estado.obstaculos, (l.x + inimigo.x) / 2, (l.y + inimigo.y) / 2))) {
         e.atirar = estado.rng() < 0.92;
       }
       if (dInimigo < 130 && l.dashCd <= 0 && estado.rng() < 0.01) e.dash = true;
@@ -517,7 +542,23 @@
     dt = Math.min(dt, 0.05);
     estado.tempo += dt;
     estado.eventos = [];
-    atualizarZona(estado, dt);
+    if (estado.modo === 'contra' && estado.rodadaPausa > 0) {
+      estado.rodadaPausa -= dt;
+      if (estado.rodadaPausa <= 0) {
+        estado.rodada++;
+        estado.balas = [];
+        estado.lutadores.forEach(function (l) {
+          l.vivo = true; l.vida = l.vidaMax; l.x = l.spawnX; l.y = l.spawnY;
+          l.angulo = l.spawnAngulo; l.colocacao = null; l.recarregando = 0; l.curando = 0;
+          l.kits = Math.max(l.kits, 1);
+          l.slots.forEach(function (sl) { if (sl) { sl.municao = WEAPONS[sl.tipo].balas; sl.reserva = Math.max(sl.reserva, WEAPONS[sl.tipo].balas * 2); } });
+        });
+        estado.eventos.push({ tipo: 'novaRodada', rodada: estado.rodada,
+          placar: { 0: estado.placar[0] || 0, 1: estado.placar[1] || 0 } });
+      }
+      return;
+    }
+    if (estado.modo !== 'contra') atualizarZona(estado, dt);
 
     estado.lutadores.forEach(function (l) {
       if (!l.vivo) return;
@@ -623,6 +664,8 @@
               var atirador = estado.lutadores.filter(function (l2) { return l2.id === b.dono; })[0];
               if (atirador) atirador.tirosCabeca++;
             }
+            var donoBala = estado.lutadores.filter(function (l3) { return l3.id === b.dono; })[0];
+            if (donoBala) donoBala.acertos++;
             aplicarDano(estado, alvo, cabeca ? b.dano * 1.6 : b.dano, b.dono, 'tiro', cabeca);
             morreu = true; break;
           }
@@ -637,7 +680,9 @@
     return {
       tempo: Math.round(estado.tempo * 10) / 10,
       encerrada: estado.encerrada, vencedorId: estado.vencedorId, vencedorEquipe: (typeof estado.vencedorEquipe === 'number' ? estado.vencedorEquipe : null),
-      vivos: vivos(estado).length, total: estado.totalInicial,
+      vivos: vivos(estado).length, total: estado.totalInicial, modo: estado.modo,
+      placar: { 0: estado.placar[0] || 0, 1: estado.placar[1] || 0 }, rodada: estado.rodada,
+      rodadaPausa: Math.max(0, Math.round(estado.rodadaPausa * 10) / 10),
       zona: {
         x: Math.round(estado.zona.x), y: Math.round(estado.zona.y), r: Math.round(estado.zona.r),
         alvoX: Math.round(estado.zona.alvoX), alvoY: Math.round(estado.zona.alvoY), alvoR: Math.round(estado.zona.alvoR),
@@ -656,7 +701,7 @@
           colocacao: l.colocacao, avatar: l.avatar, jogadorId: l.jogadorId, nivel: l.nivel,
           pontosRank: l.pontosRank, statsPub: l.statsPub, curtidas: l.curtidas,
           movendo: l.movendo, passo: Math.round(l.passo * 10) / 10, curando: l.curando > 0,
-          personagem: l.personagem, dash: l.dashTempo > 0,
+          personagem: l.personagem, visual: l.visual, tiros: l.tiros, acertos: l.acertos, dash: l.dashTempo > 0,
           velocidade: Math.round(l.velocidade || 0), correndo: !!l.correndo,
           emote: estado.encerrada && l.vivo && l.equipe === estado.vencedorEquipe ? 'dance_01' : l.emote,
           atirando: l.cooldown > 0 && l.vivo
